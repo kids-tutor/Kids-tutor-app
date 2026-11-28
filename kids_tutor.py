@@ -1,9 +1,10 @@
-import os
+ import os
+import time
 import streamlit as st
 from google import genai
 from google.genai import types
 
-MODEL = "gemini-3.8-flash"
+MODELS = ["gemini-3.1-flash-lite", "gemini-3.8-flash"]
 
 SYSTEM_PROMPT = """Tum ek pyaare, dhairya wale teacher ho jo Nursery se Class 3 ke bachon ko padhate ho.
 Bahut aasaan Hindi mein bolo (jahan zaroorat ho English words bhi theek hain), chhote vakya use karo.
@@ -43,7 +44,40 @@ if not api_key:
     st.error("GEMINI_API_KEY set nahi hai.")
     st.stop()
 
-client = genai.Client(api_key=api_key)
+client = genai.Client(
+    api_key=api_key,
+    http_options=types.HttpOptions(timeout=20000),
+)
+
+
+def stream_answer(contents, instruction):
+    config = types.GenerateContentConfig(
+        system_instruction=instruction,
+        max_output_tokens=2000,
+        thinking_config=types.ThinkingConfig(thinking_level="low"),
+    )
+    last_error = None
+    for model in MODELS:
+        for attempt in range(2):
+            got_text = False
+            try:
+                for chunk in client.models.generate_content_stream(
+                    model=model, contents=contents, config=config
+                ):
+                    if chunk.text:
+                        got_text = True
+                        yield chunk.text
+                if got_text:
+                    return
+            except Exception as e:
+                last_error = e
+                if got_text:
+                    return
+                time.sleep(1)
+    yield "Abhi thoda busy hai, thodi der baad dobara try karo."
+    if last_error:
+        st.caption(f"(error: {last_error})")
+
 
 with st.sidebar:
     cls = st.selectbox("Class", list(CLASS_HINT.keys()), index=2)
@@ -72,19 +106,5 @@ if user_text:
     instruction = f"{SYSTEM_PROMPT}\n{CLASS_HINT[cls]}\n{MODE_HINT[mode]}"
 
     with st.chat_message("assistant"):
-        try:
-            resp = client.models.generate_content(
-                model=MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=instruction,
-                    max_output_tokens=300,
-                    temperature=0.7,
-                ),
-            )
-            answer = resp.text or "Mujhe samajh nahi aaya, dobara poochho?"
-        except Exception as e:
-            answer = "Abhi kuch gadbad ho gayi. Thodi der baad try karo."
-            st.caption(f"(error: {e})")
-        st.write(answer)
+        answer = st.write_stream(stream_answer(contents, instruction))
     st.session_state.history.append(("model", answer))
