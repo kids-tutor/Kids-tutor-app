@@ -3,7 +3,7 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.8-flash"
 
 SYSTEM_PROMPT = """Tum ek pyaare, dhairya wale teacher ho jo Nursery se Class 3 ke bachon ko padhate ho.
 Bahut aasaan Hindi mein bolo (jahan zaroorat ho English words bhi theek hain), chhote vakya use karo.
