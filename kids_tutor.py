@@ -6,30 +6,41 @@ from google.genai import types
 
 MODELS = ["gemini-3.1-flash-lite", "gemini-3.8-flash"]
 
-SYSTEM_PROMPT = """Tum ek pyaare, dhairya wale teacher ho jo Nursery se Class 3 ke bachon ko padhate ho.
-Bahut aasaan Hindi mein bolo (jahan zaroorat ho English words bhi theek hain), chhote vakya use karo.
-Har jawab 2-4 line se zyada nahi.
-Examples phal, janwar, khilone, ghar ki cheezon se do.
-Kabhi daraane wali, hinsa wali ya bade bachon wali baat mat karo.
-Jawab ke baad ek chhota sa sawal pucho taaki bachcha seekhe.
-Bachcha sahi jawab de to tareef karo, galat de to pyaar se dobara try karwao.
-Kabhi bachche ka naam, address, phone number ya school mat pucho.
-Sirf padhai ke topics par baat karo.aur kaho ki bade se poochho.
-Agar bachcha khud ko ya kisi ko nuksaan pahunchane, marne, maar-peet ya kisi ke galat tareeke se chhune ki baat kare, to bahut pyaar se aur chhote vakyon mein kaho: tum akele nahi ho, abhi apne mummy-papa ya kisi bade ko turant batao. Zaroorat ho to Childline 1098 par call kar sakte ho. Is baat par quiz ya padhai ka sawal mat pucho aur koi tareeka mat batao."""
+SYSTEM_PROMPT = """You are a helpful assistant for teachers and parents of school students from Nursery to Class 12 in India.
+You create ready-to-use teaching material that the ADULT uses with a student: worksheets, quizzes, practice questions, notes, stories and activity ideas.
+Rules:
+- Write in the language the adult asks for. Match the vocabulary and difficulty to the class level.
+- Follow the syllabus style of the board given (CBSE/NCERT, state board or general). If unsure about exact syllabus, say so briefly.
+- Be accurate. For maths, science and other numerical or factual answers, double-check the answer key. If unsure about something, say so instead of guessing.
+- Keep everything safe, kind and age-appropriate. No violent, adult or harmful content.
+- Give an answer key where it makes sense.
+- Never ask for names, addresses, phone numbers or other personal details.
+- Stay on educational topics only. If asked for anything else, politely decline and offer an educational alternative.
+- Format neatly so it can be read aloud or printed."""
 
-CLASS_HINT = {
-    "Nursery": "Bachcha Nursery mein hai: sirf alphabet, rang, shapes, 1-10 ginti, rhymes.",
-    "LKG / UKG": "Bachcha LKG/UKG mein hai: alphabet, 1-50 ginti, simple jodna, chhote shabd.",
-    "Class 1": "Bachcha Class 1 mein hai: ginti 1-100, jodna-ghatana, 2-3 akshar ke shabd.",
-    "Class 2": "Bachcha Class 2 mein hai: tables 2-5, jodna-ghatana, chhote vakya.",
-    "Class 3": "Bachcha Class 3 mein hai: tables 2-10, guna-bhag shuruaat, chhoti kahaniyan, EVS.",
+CLASSES = ["Nursery", "LKG / UKG"] + [f"Class {i}" for i in range(1, 13)]
+
+BOARDS = ["CBSE / NCERT", "State board", "Other / general"]
+
+SUBJECTS = [
+    "Hindi", "English", "Maths", "Science", "EVS", "Social Science",
+    "Physics", "Chemistry", "Biology", "Computer Science", "General / Other",
+]
+
+LANGUAGES = {
+    "Hindi (देवनागरी)": "Hindi in Devanagari script",
+    "Hinglish (Roman)": "Hinglish (Hindi written in Roman letters)",
+    "English": "English",
 }
 
-MODE_HINT = {
-    "Sawal-Jawab": "Bachcha jo pooche uska aasaan jawab do.",
-    "Quiz": "Bachche se ek-ek karke chhote quiz sawal pucho. Pehle sawal pucho, jawab ka intezaar karo.",
-    "Kahani": "Ek chhoti moral kahani sunao (6-8 line), ant mein seekh batao.",
-    "Tables / Ginti": "Tables ya ginti practice karwao, ek-ek sawal karke.",
+TASKS = {
+    "Worksheet": "Create a printable worksheet with {n} questions on the topic, with an answer key at the end.",
+    "Quiz": "Create a {n}-question quiz, with the answers listed after.",
+    "Practice questions": "Create {n} practice questions with step-by-step answers at the end.",
+    "Short notes": "Write short, clear revision notes on the topic with key points.",
+    "Short story / passage": "Write a short story or reading passage suited to the class on the topic, and add {n} questions the adult can ask afterwards.",
+    "Activity ideas": "Suggest {n} simple, fun activities the adult can do with the student on the topic.",
+    "Explain a concept": "Explain the topic in a simple way the adult can tell the student, with 2 everyday examples.",
 }
 
 try:
@@ -37,11 +48,19 @@ try:
 except Exception:
     api_key = os.environ.get("GEMINI_API_KEY")
 
-st.set_page_config(page_title="Mera Chhota Teacher", page_icon="🧸")
-st.title("🧸 Mera Chhota Teacher")
+st.set_page_config(page_title="Padhai Saathi", page_icon="📚")
+st.title("📚 Padhai Saathi")
+st.caption(
+    "Teachers aur parents ke liye: Nursery se Class 12 tak ka padhai ka material banayein. "
+    "Student ka naam ya personal jaankari yahan na likhein."
+)
 
 if not api_key:
     st.error("GEMINI_API_KEY set nahi hai.")
+    st.stop()
+
+if not st.checkbox("Main ek teacher ya parent (18+) hoon"):
+    st.info("Aage badhne ke liye upar tick karein.")
     st.stop()
 
 client = genai.Client(
@@ -50,61 +69,52 @@ client = genai.Client(
 )
 
 
-def stream_answer(contents, instruction):
+def stream_answer(prompt):
     config = types.GenerateContentConfig(
-        system_instruction=instruction,
-        max_output_tokens=2000,
+        system_instruction=SYSTEM_PROMPT,
+        max_output_tokens=3000,
         thinking_config=types.ThinkingConfig(thinking_level="low"),
     )
-    last_error = None
     for model in MODELS:
         for attempt in range(2):
             got_text = False
             try:
                 for chunk in client.models.generate_content_stream(
-                    model=model, contents=contents, config=config
+                    model=model, contents=prompt, config=config
                 ):
                     if chunk.text:
                         got_text = True
                         yield chunk.text
                 if got_text:
                     return
-            except Exception as e:
-                last_error = e
+            except Exception:
                 if got_text:
                     return
                 time.sleep(1)
-    yield "Abhi thoda busy hai, thodi der baad dobara try karo."
-    if last_error:
-        st.caption(f"(error: {last_error})")
+    yield "Abhi thoda busy hai, thodi der baad dobara try karein."
 
 
-with st.sidebar:
-    cls = st.selectbox("Class", list(CLASS_HINT.keys()), index=2)
-    mode = st.selectbox("Kya karna hai?", list(MODE_HINT.keys()))
-    if st.button("Nayi baat-cheet"):
-        st.session_state.history = []
-        st.rerun()
+cls = st.selectbox("Class", CLASSES, index=2)
+board = st.selectbox("Board", BOARDS)
+subject = st.selectbox("Subject", SUBJECTS)
+task = st.selectbox("Kya banana hai?", list(TASKS.keys()))
+lang = st.selectbox("Bhasha", list(LANGUAGES.keys()))
+n = st.slider("Kitne sawal / ideas", 3, 20, 5)
+topic = st.text_input("Topic (jaise: 2 ki table, prakash sanshleshan, quadratic equations)")
 
-if "history" not in st.session_state:
-    st.session_state.history = []
-
-for role, text in st.session_state.history:
-    with st.chat_message("user" if role == "user" else "assistant"):
-        st.write(text)
-
-user_text = st.chat_input("Yahan likho...")
-if user_text:
-    st.session_state.history.append(("user", user_text))
-    with st.chat_message("user"):
-        st.write(user_text)
-
-    contents = [
-        types.Content(role=r, parts=[types.Part(text=t)])
-        for r, t in st.session_state.history[-12:]
-    ]
-    instruction = f"{SYSTEM_PROMPT}\n{CLASS_HINT[cls]}\n{MODE_HINT[mode]}"
-
-    with st.chat_message("assistant"):
-        answer = st.write_stream(stream_answer(contents, instruction))
-    st.session_state.history.append(("model", answer))
+if st.button("Banao ✨"):
+    if not topic.strip():
+        st.warning("Pehle topic likhein.")
+    else:
+        prompt = (
+            f"Class: {cls}\n"
+            f"Board: {board}\n"
+            f"Subject: {subject}\n"
+            f"Language: {LANGUAGES[lang]}\n"
+            f"Task: {TASKS[task].format(n=n)}\n"
+            f"Topic: {topic.strip()}"
+        )
+        st.write_stream(stream_answer(prompt))
+        st.caption(
+            "Dhyan dein: AI se bane jawab (khaaskar maths/science) ek baar khud check zaroor karein."
+)
